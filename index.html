@@ -1,0 +1,1039 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090d12">
+  <title>BLACKOUT — 소리로 탈출하라</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI", "Noto Sans KR", sans-serif;
+      background: #090d12;
+      color: #e8edf2;
+      font-synthesis: none;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 22px;
+      background:
+        radial-gradient(ellipse at 50% 42%, #17212b 0, #0d131a 48%, #080b10 100%);
+    }
+
+    .cabinet { width: min(100%, 1000px); }
+
+    header {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 20px;
+      margin: 0 0 14px;
+    }
+
+    .eyebrow {
+      margin: 0 0 5px;
+      color: #83b9c9;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .24em;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(26px, 5vw, 42px);
+      letter-spacing: .14em;
+      line-height: 1;
+    }
+
+    .subtitle { color: #91a0ad; font-size: 13px; }
+
+    .game-shell {
+      position: relative;
+      overflow: hidden;
+      border: 1px solid #293845;
+      border-radius: 12px;
+      background: #080c10;
+      box-shadow: 0 28px 80px #0009, 0 0 45px #4ba9c311;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 800 / 560;
+      outline: none;
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: #070b10d9;
+      text-align: center;
+      backdrop-filter: blur(5px);
+    }
+
+    .overlay[hidden] { display: none; }
+
+    .card { width: min(100%, 470px); }
+    .card .eyebrow { color: #83b9c9; }
+    .card h2 {
+      margin: 8px 0 12px;
+      font-size: clamp(25px, 5vw, 36px);
+      letter-spacing: .08em;
+    }
+    .card p { color: #b6c0c8; line-height: 1.7; margin: 8px 0; }
+    .card strong { color: #f0c77c; }
+
+    button {
+      border: 1px solid #70b6c9;
+      border-radius: 6px;
+      padding: 12px 24px;
+      margin-top: 16px;
+      color: #071016;
+      background: #8dd0df;
+      font: inherit;
+      font-weight: 800;
+      letter-spacing: .08em;
+      cursor: pointer;
+    }
+    button:hover { background: #b2e8f1; }
+    button:focus-visible { outline: 3px solid #f0c77c; outline-offset: 3px; }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px 18px;
+      margin: 12px 2px 0;
+      color: #9eabb6;
+      font-size: 12px;
+    }
+    .controls b { color: #dce5eb; font-weight: 650; }
+
+    @media (max-width: 560px) {
+      body { padding: 12px; }
+      header { align-items: start; flex-direction: column; gap: 6px; }
+      .subtitle { font-size: 12px; }
+      .controls { justify-content: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <main class="cabinet">
+    <header>
+      <div>
+        <p class="eyebrow">A LOOPING ESCAPE GAME</p>
+        <h1>BLACKOUT</h1>
+      </div>
+      <div class="subtitle">어둠 속에서 소리를 쏘고, 세 번의 루프 안에 탈출하라.</div>
+    </header>
+
+    <section class="game-shell" aria-label="BLACKOUT 게임">
+      <canvas id="game" width="800" height="560" tabindex="0" aria-label="탑뷰 탈출 게임 화면"></canvas>
+      <div class="overlay" id="overlay">
+        <div class="card">
+          <p class="eyebrow" id="overlay-eyebrow">실험 기록 01 — 야간 시설</p>
+          <h2 id="overlay-title">소리로 길을 찾아라</h2>
+          <p id="overlay-copy">정전된 건물에서 음파를 쏴 주변 지형을 파악하세요.<br>숨겨진 쪽지 네 장의 숫자를 모아 출구 비밀번호를 입력하세요.</p>
+          <p><strong>한 번의 루프는 60초, 기회는 총 3회.</strong><br>찾은 숫자는 루프가 바뀌어도 남습니다.</p>
+          <button id="start-button" type="button">탈출 시작</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="controls" aria-label="조작법">
+      <span><b>W A S D</b> 이동</span>
+      <span><b>F</b> 손전등</span>
+      <span><b>V</b> 음파 발사</span>
+      <span><b>E</b> 쪽지 조사 / 출구 사용</span>
+      <span><b>R</b> 다음 루프</span>
+    </div>
+  </main>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const canvas = document.querySelector("#game");
+      const ctx = canvas.getContext("2d");
+      const darknessCanvas = document.createElement("canvas");
+      darknessCanvas.width = canvas.width;
+      darknessCanvas.height = canvas.height;
+      const darknessCtx = darknessCanvas.getContext("2d");
+      const overlay = document.querySelector("#overlay");
+      const startButton = document.querySelector("#start-button");
+      const overlayEyebrow = document.querySelector("#overlay-eyebrow");
+      const overlayTitle = document.querySelector("#overlay-title");
+      const overlayCopy = document.querySelector("#overlay-copy");
+      const isPopup = new URLSearchParams(window.location.search).get("popup") === "1";
+      const TILE = 40;
+      const COLS = canvas.width / TILE;
+      const ROWS = canvas.height / TILE;
+      const ROUND_SECONDS = 60;
+      const FLASHLIGHT_SECONDS = 40;
+      const SONAR_RANGE = 7.3;
+      const SONAR_RAY_COUNT = 48;
+      const NOTES = [
+        { x: 3.5, y: 5.5, homeX: 3.5, homeY: 5.5, digit: "", text: "첫 번째 쪽지: 낡은 경비 일지의 숫자" },
+        { x: 11.5, y: 5.5, homeX: 11.5, homeY: 5.5, digit: "", text: "두 번째 쪽지: 벽에 긁힌 숫자" },
+        { x: 16.5, y: 8.5, homeX: 16.5, homeY: 8.5, digit: "", text: "세 번째 쪽지: 출구 암호의 숫자" },
+        { x: 6.5, y: 11.5, homeX: 6.5, homeY: 11.5, digit: "", text: "네 번째 쪽지: 보관실 서랍 안의 숫자" }
+      ];
+      const EXIT = { x: 18.15, y: 8.5 };
+      const walls = new Set();
+      const furniture = new Set(["4,2", "13,2", "3,9", "12,9"]);
+      const found = new Set();
+      const keys = new Set();
+      const player = { x: 1.5, y: 1.5, radius: 10 };
+      const walkingFrames = loadSpriteFrames(
+        Array.from({ length: 8 }, (_, index) =>
+          `asset/images/탑다운 픽셀 캐릭터 걷기 스프라이트 시트${index + 1}.png`
+        ),
+        true
+      );
+      const fallingFrames = loadSpriteFrames(
+        Array.from({ length: 8 }, (_, index) =>
+          `asset/images/fall_pose_${String(index + 1).padStart(2, "0")}.png`
+        )
+      );
+      const flashlight = { directionX: 1, directionY: 0 };
+      const FLASHLIGHT_RANGE = 4.4;
+      const FLASHLIGHT_HALF_ANGLE = Math.PI / 5;
+      const FLASHLIGHT_RAY_COUNT = 80;
+      let state = "title";
+      let loopNumber = 1;
+      let timeLeft = ROUND_SECONDS;
+      let battery = 100;
+      let flashlightOn = true;
+      let sonarLeft = 0;
+      let sonarCooldown = 0;
+      let sonarImpacts = [];
+      let sonarOrigin = { x: player.x, y: player.y };
+      let message = "";
+      let messageLeft = 0;
+      let keypadOpen = false;
+      let codeEntry = "";
+      let lastTime = 0;
+      let flicker = 0;
+      let knockdown = 0;
+      let isMoving = false;
+      let walkTime = 0;
+      let previousPassword = "";
+
+      function loadSpriteFrames(paths, removeWhiteBackground = false) {
+        return paths.map((path) => {
+          const sprite = { drawable: null };
+          const image = new Image();
+          image.addEventListener("load", () => {
+            const prepared = document.createElement("canvas");
+            prepared.width = image.naturalWidth;
+            prepared.height = image.naturalHeight;
+            const preparedContext = prepared.getContext("2d");
+            preparedContext.drawImage(image, 0, 0);
+            if (removeWhiteBackground) {
+              const pixels = preparedContext.getImageData(0, 0, prepared.width, prepared.height);
+              makeWhiteBackgroundTransparent(pixels);
+              preparedContext.putImageData(pixels, 0, 0);
+            }
+            sprite.drawable = prepared;
+          });
+          image.addEventListener("error", () => {
+            console.error(`Unable to load character sprite: ${path}`);
+          });
+          image.src = new URL(path, document.baseURI).href;
+          return sprite;
+        });
+      }
+
+      function makeWhiteBackgroundTransparent(imageData) {
+        const { data, width, height } = imageData;
+        const visited = new Uint8Array(width * height);
+        const queue = new Int32Array(width * height);
+        let queueStart = 0;
+        let queueEnd = 0;
+
+        function addBackgroundPixel(pixel) {
+          if (visited[pixel]) return;
+          const offset = pixel * 4;
+          const red = data[offset];
+          const green = data[offset + 1];
+          const blue = data[offset + 2];
+          if (Math.min(red, green, blue) < 210
+            || Math.max(red, green, blue) - Math.min(red, green, blue) > 40) return;
+          visited[pixel] = 1;
+          queue[queueEnd++] = pixel;
+        }
+
+        for (let x = 0; x < width; x++) {
+          addBackgroundPixel(x);
+          addBackgroundPixel((height - 1) * width + x);
+        }
+        for (let y = 0; y < height; y++) {
+          addBackgroundPixel(y * width);
+          addBackgroundPixel(y * width + width - 1);
+        }
+
+        while (queueStart < queueEnd) {
+          const pixel = queue[queueStart++];
+          const offset = pixel * 4;
+          const minimum = Math.min(data[offset], data[offset + 1], data[offset + 2]);
+          const alpha = 255 - minimum;
+          for (let channel = 0; channel < 3; channel++) {
+            data[offset + channel] = alpha
+              ? Math.round((data[offset + channel] - minimum) * 255 / alpha)
+              : 0;
+          }
+          data[offset + 3] = Math.round(data[offset + 3] * alpha / 255);
+
+          const x = pixel % width;
+          const y = Math.floor(pixel / width);
+          if (x > 0) addBackgroundPixel(pixel - 1);
+          if (x < width - 1) addBackgroundPixel(pixel + 1);
+          if (y > 0) addBackgroundPixel(pixel - width);
+          if (y < height - 1) addBackgroundPixel(pixel + width);
+        }
+      }
+
+      function addWall(x, y) {
+        if (x >= 0 && x < COLS && y >= 0 && y < ROWS) walls.add(`${x},${y}`);
+      }
+
+      for (let x = 0; x < COLS; x++) {
+        addWall(x, 0);
+        addWall(x, ROWS - 1);
+      }
+      for (let y = 0; y < ROWS; y++) {
+        addWall(0, y);
+        addWall(COLS - 1, y);
+      }
+
+      for (let y = 1; y < ROWS - 1; y++) {
+        if (y !== 3 && y !== 10) addWall(9, y);
+      }
+      for (let x = 1; x < COLS - 1; x++) {
+        if (x !== 4 && x !== 15) addWall(x, 7);
+      }
+
+      const hasWall = (x, y) => walls.has(`${x},${y}`);
+      const isObstacle = (x, y) => hasWall(x, y) || furniture.has(`${x},${y}`);
+      const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+      function hasLineOfSight(targetX, targetY) {
+        let cellX = Math.floor(player.x);
+        let cellY = Math.floor(player.y);
+        const targetCellX = Math.floor(targetX);
+        const targetCellY = Math.floor(targetY);
+        const deltaX = targetX - player.x;
+        const deltaY = targetY - player.y;
+        const stepX = Math.sign(deltaX);
+        const stepY = Math.sign(deltaY);
+        const distanceToNextX = stepX === 0
+          ? Infinity
+          : ((stepX > 0 ? cellX + 1 : cellX) - player.x) / deltaX;
+        const distanceToNextY = stepY === 0
+          ? Infinity
+          : ((stepY > 0 ? cellY + 1 : cellY) - player.y) / deltaY;
+        const stepDistanceX = stepX === 0 ? Infinity : Math.abs(1 / deltaX);
+        const stepDistanceY = stepY === 0 ? Infinity : Math.abs(1 / deltaY);
+        let nextX = distanceToNextX;
+        let nextY = distanceToNextY;
+
+        while (cellX !== targetCellX || cellY !== targetCellY) {
+          if (nextX < nextY) {
+            cellX += stepX;
+            nextX += stepDistanceX;
+          } else if (nextY < nextX) {
+            cellY += stepY;
+            nextY += stepDistanceY;
+          } else {
+            if (isObstacle(cellX + stepX, cellY) || isObstacle(cellX, cellY + stepY)) {
+              return false;
+            }
+            cellX += stepX;
+            cellY += stepY;
+            nextX += stepDistanceX;
+            nextY += stepDistanceY;
+          }
+          if (cellX === targetCellX && cellY === targetCellY) return true;
+          if (isObstacle(cellX, cellY)) return false;
+        }
+        return true;
+      }
+
+      function distanceToObstacle(angle) {
+        const directionX = Math.cos(angle);
+        const directionY = Math.sin(angle);
+        let cellX = Math.floor(player.x);
+        let cellY = Math.floor(player.y);
+        const stepX = Math.sign(directionX);
+        const stepY = Math.sign(directionY);
+        const distanceToNextX = stepX === 0
+          ? Infinity
+          : ((stepX > 0 ? cellX + 1 : cellX) - player.x) / directionX;
+        const distanceToNextY = stepY === 0
+          ? Infinity
+          : ((stepY > 0 ? cellY + 1 : cellY) - player.y) / directionY;
+        const stepDistanceX = stepX === 0 ? Infinity : Math.abs(1 / directionX);
+        const stepDistanceY = stepY === 0 ? Infinity : Math.abs(1 / directionY);
+        let nextX = distanceToNextX;
+        let nextY = distanceToNextY;
+
+        while (Math.min(nextX, nextY) <= FLASHLIGHT_RANGE) {
+          const hitDistance = Math.min(nextX, nextY);
+          if (nextX === nextY) {
+            if (isObstacle(cellX + stepX, cellY) || isObstacle(cellX, cellY + stepY)) {
+              return hitDistance;
+            }
+            cellX += stepX;
+            cellY += stepY;
+            nextX += stepDistanceX;
+            nextY += stepDistanceY;
+          } else if (nextX < nextY) {
+            cellX += stepX;
+            nextX += stepDistanceX;
+          } else {
+            cellY += stepY;
+            nextY += stepDistanceY;
+          }
+          if (isObstacle(cellX, cellY)) return hitDistance;
+        }
+        return FLASHLIGHT_RANGE;
+      }
+
+      function showMessage(text, duration = 2.4) {
+        message = text;
+        messageLeft = duration;
+      }
+
+      function resetLoop() {
+        player.x = 1.5;
+        player.y = 1.5;
+        timeLeft = ROUND_SECONDS;
+        battery = 100;
+        flashlightOn = true;
+        sonarLeft = 0;
+        sonarCooldown = 0;
+        sonarImpacts = [];
+        sonarOrigin = { x: player.x, y: player.y };
+        keypadOpen = false;
+        codeEntry = "";
+        flicker = 1;
+        knockdown = 1.1;
+      }
+
+      function randomizePassword() {
+        const digits = Array.from({ length: 10 }, (_, digit) => String(digit));
+        for (let index = digits.length - 1; index > 0; index--) {
+          const swapIndex = Math.floor(Math.random() * (index + 1));
+          [digits[index], digits[swapIndex]] = [digits[swapIndex], digits[index]];
+        }
+        const password = digits.slice(0, NOTES.length).join("");
+        if (password === previousPassword) {
+          [digits[0], digits[1]] = [digits[1], digits[0]];
+        }
+        previousPassword = digits.slice(0, NOTES.length).join("");
+        NOTES.forEach((note, index) => {
+          note.digit = digits[index];
+        });
+      }
+
+      function randomizeNotePositions() {
+        const placedNotes = [];
+        NOTES.forEach((note) => {
+          for (let attempt = 0; attempt < 50; attempt++) {
+            const x = note.homeX + (Math.random() - 0.5) * 1.5;
+            const y = note.homeY + (Math.random() - 0.5) * 1.5;
+            const overlapsNote = placedNotes.some(
+              (placed) => Math.hypot(placed.x - x, placed.y - y) < 1
+            );
+            const tooCloseToExit = Math.hypot(EXIT.x - x, EXIT.y - y) < 1.35;
+            if (isObstacle(Math.floor(x), Math.floor(y)) || overlapsNote || tooCloseToExit) continue;
+            note.x = x;
+            note.y = y;
+            placedNotes.push(note);
+            return;
+          }
+          note.x = note.homeX;
+          note.y = note.homeY;
+          placedNotes.push(note);
+        });
+      }
+
+      function startGame() {
+        found.clear();
+        randomizePassword();
+        randomizeNotePositions();
+        loopNumber = 1;
+        state = "playing";
+        overlay.hidden = true;
+        resetLoop();
+        showMessage("네 장의 쪽지를 찾아 암호를 완성하세요.");
+        canvas.focus();
+      }
+
+      function launchGameWindow() {
+        if (isPopup) {
+          startGame();
+          return;
+        }
+        const popupUrl = new URL(window.location.href);
+        popupUrl.searchParams.set("popup", "1");
+        const gameWindow = window.open(
+          popupUrl.toString(),
+          "blackout-game",
+          "popup=yes,width=1040,height=820,resizable=yes"
+        );
+        if (!gameWindow) {
+          overlayCopy.innerHTML = "브라우저에서 팝업이 차단되었습니다.<br>이 사이트의 팝업을 허용한 뒤 다시 시도하세요.";
+          return;
+        }
+        overlayEyebrow.textContent = "게임 실행 중";
+        overlayTitle.textContent = "새 창에서 플레이하세요";
+        overlayCopy.textContent = "BLACKOUT 게임이 별도의 팝업창에서 열렸습니다.";
+        startButton.hidden = true;
+      }
+
+      function beginNextLoop(reason) {
+        if (loopNumber >= 3) {
+          state = "ended";
+          overlayEyebrow.textContent = "실험 종료";
+          overlayTitle.textContent = found.size === NOTES.length ? "마지막 루프가 끝났다" : "기회를 모두 사용했다";
+          overlayCopy.innerHTML = `확보한 숫자 ${found.size}/4 — 1회차부터 다시 도전하세요.`;
+          startButton.textContent = "다시 시작";
+          overlay.hidden = false;
+          return;
+        }
+        loopNumber++;
+        resetLoop();
+        showMessage(`${reason} — ${loopNumber}회차가 시작됩니다. 찾은 숫자는 유지됩니다.`, 3.2);
+      }
+
+      function startSonar() {
+        if (state !== "playing" || sonarCooldown > 0) return;
+        sonarLeft = 2.2;
+        sonarCooldown = 1.35;
+        sonarImpacts = [];
+        sonarOrigin = { x: player.x, y: player.y };
+        for (let i = 0; i < SONAR_RAY_COUNT; i++) {
+          sonarImpacts[i] = null;
+          const angle = i * Math.PI * 2 / SONAR_RAY_COUNT;
+          let distance = 0;
+          while (distance < SONAR_RANGE) {
+            distance += 0.05;
+            const x = sonarOrigin.x + Math.cos(angle) * distance;
+            const y = sonarOrigin.y + Math.sin(angle) * distance;
+            if (isObstacle(Math.floor(x), Math.floor(y))) {
+              sonarImpacts[i] = { x, y, distance, angle };
+              break;
+            }
+          }
+        }
+      }
+
+      function lightIntensityAt(x, y) {
+        const dx = x - player.x;
+        const dy = y - player.y;
+        const distance = Math.hypot(dx, dy);
+        let intensity = clamp(1 - distance / 1.3, 0, 1) * 0.55;
+        if (flashlightOn && battery > 0
+          && distance <= FLASHLIGHT_RANGE
+          && (distance < 0.01
+            || dx * flashlight.directionX + dy * flashlight.directionY
+              >= distance * Math.cos(FLASHLIGHT_HALF_ANGLE))
+          && hasLineOfSight(x, y)) {
+          intensity = Math.max(intensity, clamp(1 - distance / FLASHLIGHT_RANGE, 0, 1));
+        }
+        return intensity;
+      }
+
+      function isLit(x, y) {
+        return lightIntensityAt(x, y) > 0.08;
+      }
+
+      function collides(x, y) {
+        const r = player.radius / TILE * 0.72;
+        const points = [
+          [x - r, y - r], [x + r, y - r],
+          [x - r, y + r], [x + r, y + r]
+        ];
+        return points.some(([px, py]) => isObstacle(Math.floor(px), Math.floor(py)));
+      }
+
+      function movePlayer(dx, dy, dt) {
+        const speed = 3.05 * dt;
+        const nextX = player.x + dx * speed;
+        const nextY = player.y + dy * speed;
+        if (!collides(nextX, player.y)) player.x = nextX;
+        if (!collides(player.x, nextY)) player.y = nextY;
+      }
+
+      function interact() {
+        if (state !== "playing") return;
+        const note = NOTES.find((item, index) =>
+          !found.has(index) && Math.hypot(item.x - player.x, item.y - player.y) < 0.85
+        );
+        if (note) {
+          const index = NOTES.indexOf(note);
+          found.add(index);
+          showMessage(`${note.text} ${note.digit}.`, 3.2);
+          return;
+        }
+        if (Math.hypot(EXIT.x - player.x, EXIT.y - player.y) < 1.15) {
+          keypadOpen = !keypadOpen;
+          codeEntry = "";
+          showMessage(keypadOpen ? "암호를 입력하세요. 숫자 키 후 ENTER." : "입력을 취소했습니다.");
+          return;
+        }
+        showMessage("가까이에서 조사할 대상이 없습니다.", 1.3);
+      }
+
+      function submitCode() {
+        if (!keypadOpen) return;
+        if (codeEntry === NOTES.map((note) => note.digit).join("")) {
+          state = "won";
+          overlayEyebrow.textContent = `탈출 성공 — ${loopNumber}회차`;
+          overlayTitle.textContent = "어둠을 빠져나왔다";
+          overlayCopy.innerHTML = `총 ${Math.ceil((ROUND_SECONDS - timeLeft))}초 만에 비밀번호를 풀었습니다.<br>다음 참가자에게 자리를 넘겨주세요!`;
+          startButton.textContent = "다시 플레이";
+          overlay.hidden = false;
+        } else {
+          codeEntry = "";
+          showMessage("비밀번호 오류. 쪽지의 순서를 다시 확인하세요.", 2.4);
+        }
+      }
+
+      function handleKeyDown(event) {
+        const key = event.key.toLowerCase();
+        if (key === " ") event.preventDefault();
+        if (state !== "playing") {
+          if (key === "enter" && !overlay.hidden) startGame();
+          return;
+        }
+        if (key === "v" && !event.repeat) startSonar();
+        if (key === "f" && !event.repeat) {
+          flashlightOn = !flashlightOn && battery > 0;
+          showMessage(flashlightOn ? "손전등을 켰습니다." : "손전등을 껐습니다.", 1.1);
+        }
+        if (key === "e" && !event.repeat && !keypadOpen) interact();
+        if (key === "r" && !event.repeat) beginNextLoop("스스로 루프를 종료했습니다");
+        if (keypadOpen) {
+          if (/^\d$/.test(key) && codeEntry.length < 4) codeEntry += key;
+          if (key === "backspace") codeEntry = codeEntry.slice(0, -1);
+          if (key === "enter") submitCode();
+          if (key === "escape") keypadOpen = false;
+        }
+        keys.add(key);
+      }
+
+      function handleKeyUp(event) {
+        keys.delete(event.key.toLowerCase());
+      }
+
+      function drawFloor() {
+        ctx.fillStyle = "#111a20";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        for (let y = 0; y < ROWS; y++) {
+          for (let x = 0; x < COLS; x++) {
+            const intensity = lightIntensityAt(x + 0.5, y + 0.5);
+            ctx.fillStyle = (x + y) % 2 ? "#121a20" : "#10171d";
+            ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
+            if (intensity > 0) {
+              ctx.globalAlpha = intensity;
+              ctx.fillStyle = (x + y) % 2 ? "#26343a" : "#202e34";
+              ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
+              ctx.globalAlpha = 1;
+            }
+            ctx.strokeStyle = intensity > 0.5 ? "#34464d" : "#19232a";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x * TILE + 0.5, y * TILE + 0.5, TILE - 1, TILE - 1);
+          }
+        }
+      }
+
+      function drawWalls() {
+        for (const cell of walls) {
+          const [x, y] = cell.split(",").map(Number);
+          const intensity = lightIntensityAt(x + 0.5, y + 0.5);
+          ctx.fillStyle = "#131b20";
+          ctx.fillRect(x * TILE + 2, y * TILE + 2, TILE - 4, TILE - 4);
+          ctx.fillStyle = "#1a242a";
+          ctx.fillRect(x * TILE + 3, y * TILE + 3, TILE - 6, 4);
+          if (intensity > 0) {
+            ctx.globalAlpha = intensity;
+            ctx.fillStyle = "#53646b";
+            ctx.fillRect(x * TILE + 2, y * TILE + 2, TILE - 4, TILE - 4);
+            ctx.fillStyle = "#71838a";
+            ctx.fillRect(x * TILE + 3, y * TILE + 3, TILE - 6, 4);
+            ctx.globalAlpha = 1;
+          }
+          ctx.strokeStyle = intensity > 0.5 ? "#8b9ba0" : "#222d32";
+          ctx.strokeRect(x * TILE + 2.5, y * TILE + 2.5, TILE - 5, TILE - 5);
+        }
+      }
+
+      function drawFurniture() {
+        for (const cell of furniture) {
+          const [x, y] = cell.split(",").map(Number);
+          const intensity = lightIntensityAt(x + 0.5, y + 0.5);
+          const left = x * TILE + 6;
+          const top = y * TILE + 10;
+          ctx.fillStyle = "#111719";
+          ctx.fillRect(left, top + 5, 28, 19);
+          ctx.fillRect(left + 3, top + 22, 4, 6);
+          ctx.fillRect(left + 21, top + 22, 4, 6);
+          if (intensity > 0) {
+            ctx.globalAlpha = intensity;
+            ctx.fillStyle = "#788b80";
+            ctx.fillRect(left, top, 28, 18);
+            ctx.fillStyle = "#a3b2a1";
+            ctx.fillRect(left + 2, top + 2, 24, 3);
+            ctx.globalAlpha = 1;
+          }
+        }
+      }
+
+      function drawNote(note, index) {
+        if (found.has(index) || !isLit(note.x, note.y)) return;
+        const x = note.x * TILE;
+        const y = note.y * TILE;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(-0.15);
+        ctx.fillStyle = "#ddc992";
+        ctx.fillRect(-9, -7, 18, 14);
+        ctx.strokeStyle = "#fff0bc";
+        ctx.strokeRect(-9, -7, 18, 14);
+        ctx.fillStyle = "#735c32";
+        ctx.fillRect(-5, -3, 10, 1);
+        ctx.fillRect(-5, 1, 7, 1);
+        ctx.restore();
+      }
+
+      function drawExit() {
+        const x = EXIT.x * TILE;
+        const y = EXIT.y * TILE;
+        const lit = isLit(EXIT.x, EXIT.y);
+        ctx.fillStyle = lit ? "#b35d48" : "#29201e";
+        ctx.fillRect(x - 15, y - 22, 30, 44);
+        ctx.strokeStyle = lit ? "#e19a6c" : "#42312b";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x - 15, y - 22, 30, 44);
+        ctx.fillStyle = "#f3ca79";
+        ctx.beginPath();
+        ctx.arc(x + 8, y, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      function drawPlayer() {
+        const x = player.x * TILE;
+        const y = player.y * TILE;
+        const progress = 1 - knockdown / 1.1;
+        const falling = state === "playing" && knockdown > 0;
+        const frames = falling ? fallingFrames : walkingFrames;
+        const frameIndex = falling
+          ? Math.min(frames.length - 1, Math.floor(progress * frames.length))
+          : isMoving ? Math.floor(walkTime / 0.12) % frames.length : 0;
+        const sprite = frames[frameIndex].drawable;
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(Math.atan2(flashlight.directionY, flashlight.directionX) - Math.PI / 2);
+        if (sprite) {
+          const scale = 42 / Math.max(sprite.width, sprite.height);
+          const width = sprite.width * scale;
+          const height = sprite.height * scale;
+          ctx.shadowColor = "#8cd5e0";
+          ctx.shadowBlur = 6;
+          ctx.drawImage(sprite, -width / 2, -height / 2, width, height);
+        } else {
+          const fall = progress < 0.45
+            ? progress / 0.45
+            : progress < 0.8 ? 1 : 1 - (progress - 0.8) / 0.2;
+          ctx.rotate(fall * Math.PI / 2);
+          ctx.fillStyle = "#8cd5e0";
+          ctx.shadowColor = "#8cd5e0";
+          ctx.shadowBlur = 12;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 8, 13, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = "#14242a";
+          ctx.beginPath();
+          ctx.arc(0, -8, 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawDarkness() {
+        const x = player.x * TILE;
+        const y = player.y * TILE;
+        darknessCtx.clearRect(0, 0, canvas.width, canvas.height);
+        darknessCtx.globalCompositeOperation = "source-over";
+        darknessCtx.fillStyle = "rgba(4,8,12,.9)";
+        darknessCtx.fillRect(0, 0, canvas.width, canvas.height);
+        darknessCtx.globalCompositeOperation = "destination-out";
+        const ambientRadius = 1.3 * TILE;
+        const ambient = darknessCtx.createRadialGradient(x, y, 0, x, y, ambientRadius);
+        ambient.addColorStop(0, "rgba(0,0,0,.95)");
+        ambient.addColorStop(0.55, "rgba(0,0,0,.58)");
+        ambient.addColorStop(1, "rgba(0,0,0,0)");
+        darknessCtx.beginPath();
+        darknessCtx.arc(x, y, ambientRadius, 0, Math.PI * 2);
+        darknessCtx.fillStyle = ambient;
+        darknessCtx.fill();
+        if (flashlightOn && battery > 0) {
+          const angle = Math.atan2(flashlight.directionY, flashlight.directionX);
+          const radius = FLASHLIGHT_RANGE * TILE;
+          const gradient = darknessCtx.createRadialGradient(x, y, 0, x, y, radius);
+          gradient.addColorStop(0, "rgba(0,0,0,.98)");
+          gradient.addColorStop(0.55, "rgba(0,0,0,.78)");
+          gradient.addColorStop(0.85, "rgba(0,0,0,.34)");
+          gradient.addColorStop(1, "rgba(0,0,0,0)");
+          darknessCtx.save();
+          darknessCtx.beginPath();
+          darknessCtx.moveTo(x, y);
+          for (let ray = 0; ray <= FLASHLIGHT_RAY_COUNT; ray++) {
+            const rayAngle = angle - FLASHLIGHT_HALF_ANGLE
+              + ray / FLASHLIGHT_RAY_COUNT * FLASHLIGHT_HALF_ANGLE * 2;
+            const rayDistance = distanceToObstacle(rayAngle) * TILE;
+            darknessCtx.lineTo(
+              x + Math.cos(rayAngle) * rayDistance,
+              y + Math.sin(rayAngle) * rayDistance
+            );
+          }
+          darknessCtx.closePath();
+          darknessCtx.clip();
+          darknessCtx.beginPath();
+          darknessCtx.arc(x, y, radius, 0, Math.PI * 2);
+          darknessCtx.fillStyle = gradient;
+          darknessCtx.fill();
+          darknessCtx.restore();
+        }
+        darknessCtx.globalCompositeOperation = "source-over";
+        ctx.drawImage(darknessCanvas, 0, 0);
+      }
+
+      function drawSonarRing() {
+        if (sonarLeft <= 0) return;
+        const progress = 1 - sonarLeft / 2.2;
+        const waveRadius = progress * SONAR_RANGE * TILE;
+        const speed = SONAR_RANGE * TILE / 2.2;
+        const originX = sonarOrigin.x * TILE;
+        const originY = sonarOrigin.y * TILE;
+        for (let i = 0; i < SONAR_RAY_COUNT; i++) {
+          const angle = i * Math.PI * 2 / SONAR_RAY_COUNT;
+          const impact = sonarImpacts[i];
+          const impactDistance = impact ? impact.distance * TILE : Infinity;
+          if (!impact || waveRadius < impactDistance) {
+            const dotRadius = Math.min(waveRadius, impactDistance);
+            ctx.beginPath();
+            ctx.arc(
+              originX + Math.cos(angle) * dotRadius,
+              originY + Math.sin(angle) * dotRadius,
+              2.2,
+              0,
+              Math.PI * 2
+            );
+            ctx.fillStyle = `rgba(112, 213, 230, ${0.9 * (1 - progress)})`;
+            ctx.fill();
+            continue;
+          }
+
+          const age = (waveRadius - impactDistance) / speed;
+          if (age >= 0.42) continue;
+          const alpha = 1 - age / 0.42;
+          const impactX = impact.x * TILE;
+          const impactY = impact.y * TILE;
+          ctx.fillStyle = `rgba(130, 225, 238, ${alpha})`;
+          ctx.beginPath();
+          ctx.arc(impactX, impactY, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+          for (let spark = -1; spark <= 1; spark++) {
+            const offset = (5 + age * 12) * (spark === 0 ? 1 : 0.7);
+            const sparkAngle = impact.angle + spark * 0.7;
+            ctx.beginPath();
+            ctx.arc(
+              impactX + Math.cos(sparkAngle) * offset,
+              impactY + Math.sin(sparkAngle) * offset,
+              1.6,
+              0,
+              Math.PI * 2
+            );
+            ctx.fill();
+          }
+        }
+      }
+
+      function drawHUD() {
+        ctx.fillStyle = "#090e13d9";
+        ctx.fillRect(12, 12, 250, 76);
+        ctx.strokeStyle = "#526773";
+        ctx.strokeRect(12.5, 12.5, 249, 75);
+        ctx.fillStyle = "#dce6eb";
+        ctx.font = "700 14px 'Segoe UI', sans-serif";
+        ctx.fillText(`LOOP  ${loopNumber} / 3`, 24, 34);
+        ctx.fillStyle = timeLeft < 12 ? "#ff8c72" : "#dce6eb";
+        ctx.font = "700 19px 'Segoe UI', sans-serif";
+        ctx.fillText(`${Math.ceil(timeLeft)}s`, 188, 36);
+        ctx.fillStyle = "#9aabb4";
+        ctx.font = "11px 'Segoe UI', sans-serif";
+        ctx.fillText("손전등", 24, 58);
+        ctx.fillStyle = "#273840";
+        ctx.fillRect(72, 49, 112, 10);
+        ctx.fillStyle = battery > 25 ? "#8dd0df" : "#e39c72";
+        ctx.fillRect(72, 49, 112 * battery / 100, 10);
+        ctx.strokeStyle = "#70838c";
+        ctx.strokeRect(72.5, 49.5, 111, 9);
+        ctx.fillStyle = flashlightOn ? "#8dd0df" : "#829099";
+        ctx.fillText(flashlightOn ? "ON" : "OFF", 192, 58);
+        ctx.fillStyle = "#090e13d9";
+        ctx.fillRect(canvas.width - 224, 12, 212, 76);
+        ctx.strokeStyle = "#526773";
+        ctx.strokeRect(canvas.width - 223.5, 12.5, 211, 75);
+        ctx.fillStyle = "#9aabb4";
+        ctx.font = "11px 'Segoe UI', sans-serif";
+        ctx.fillText("암호 단서", canvas.width - 210, 31);
+        NOTES.forEach((note, index) => {
+          const x = canvas.width - 212 + index * 46;
+          ctx.fillStyle = found.has(index) ? "#f0c77c" : "#26343b";
+          ctx.fillRect(x, 41, 34, 34);
+          ctx.strokeStyle = found.has(index) ? "#f0c77c" : "#59666d";
+          ctx.strokeRect(x + 0.5, 41.5, 33, 33);
+          ctx.fillStyle = found.has(index) ? "#241d10" : "#a8b4ba";
+          ctx.font = "700 18px 'Segoe UI', sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(found.has(index) ? note.digit : "?", x + 17, 64);
+          ctx.textAlign = "left";
+        });
+        if (keypadOpen) {
+          ctx.fillStyle = "#080d12e8";
+          ctx.fillRect(canvas.width / 2 - 125, canvas.height - 93, 250, 70);
+          ctx.strokeStyle = "#e19a6c";
+          ctx.strokeRect(canvas.width / 2 - 124.5, canvas.height - 92.5, 249, 69);
+          ctx.fillStyle = "#f0c77c";
+          ctx.font = "700 12px 'Segoe UI', sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("출구 비밀번호", canvas.width / 2, canvas.height - 65);
+          ctx.fillStyle = "#e8edf2";
+          ctx.font = "700 23px monospace";
+          ctx.fillText(codeEntry.padEnd(4, "·"), canvas.width / 2, canvas.height - 35);
+          ctx.textAlign = "left";
+        }
+        if (messageLeft > 0) {
+          ctx.font = "600 14px 'Segoe UI', sans-serif";
+          const width = Math.min(700, ctx.measureText(message).width + 36);
+          ctx.fillStyle = "#071016e8";
+          ctx.fillRect((canvas.width - width) / 2, canvas.height - (keypadOpen ? 115 : 56), width, 34);
+          ctx.strokeStyle = "#477180";
+          ctx.strokeRect((canvas.width - width) / 2 + 0.5, canvas.height - (keypadOpen ? 114.5 : 55.5), width - 1, 33);
+          ctx.fillStyle = "#d7e6ea";
+          ctx.textAlign = "center";
+          ctx.fillText(message, canvas.width / 2, canvas.height - (keypadOpen ? 93 : 34));
+          ctx.textAlign = "left";
+        }
+        const helpX = canvas.width - 156;
+        const helpY = canvas.height - 119;
+        ctx.fillStyle = "#090e13d9";
+        ctx.fillRect(helpX, helpY, 144, 107);
+        ctx.strokeStyle = "#526773";
+        ctx.strokeRect(helpX + 0.5, helpY + 0.5, 143, 106);
+        ctx.fillStyle = "#9aabb4";
+        ctx.font = "700 10px 'Segoe UI', sans-serif";
+        ctx.fillText("조작", helpX + 10, helpY + 16);
+        ctx.fillStyle = "#dce6eb";
+        ctx.font = "11px 'Segoe UI', sans-serif";
+        ctx.fillText("W A S D   이동", helpX + 10, helpY + 34);
+        ctx.fillText("F   손전등", helpX + 10, helpY + 49);
+        ctx.fillText("V   음파 발사", helpX + 10, helpY + 64);
+        ctx.fillText("E   조사 / 출구", helpX + 10, helpY + 79);
+        ctx.fillText("R   다음 루프", helpX + 10, helpY + 94);
+      }
+
+      function update(dt) {
+        if (state !== "playing") return;
+        isMoving = false;
+        timeLeft -= dt;
+        if (timeLeft <= 0) {
+          timeLeft = 0;
+          beginNextLoop("시간이 다했습니다");
+          return;
+        }
+        if (flashlightOn && battery > 0) {
+          battery = Math.max(0, battery - dt * 100 / FLASHLIGHT_SECONDS);
+          if (battery === 0) showMessage("손전등 배터리가 다했습니다. 음파로 길을 찾으세요.", 2.8);
+        }
+        if (sonarLeft > 0) {
+          sonarLeft = Math.max(0, sonarLeft - dt);
+        }
+        sonarCooldown = Math.max(0, sonarCooldown - dt);
+        messageLeft = Math.max(0, messageLeft - dt);
+        flicker = Math.max(0, flicker - dt * 1.4);
+        knockdown = Math.max(0, knockdown - dt);
+        if (!keypadOpen) {
+          let dx = 0;
+          let dy = 0;
+          if (keys.has("w") || keys.has("arrowup")) dy -= 1;
+          if (keys.has("s") || keys.has("arrowdown")) dy += 1;
+          if (keys.has("a") || keys.has("arrowleft")) dx -= 1;
+          if (keys.has("d") || keys.has("arrowright")) dx += 1;
+          const length = Math.hypot(dx, dy);
+          if (length) {
+            isMoving = true;
+            walkTime += dt;
+            flashlight.directionX = dx / length;
+            flashlight.directionY = dy / length;
+            movePlayer(dx / length, dy / length, dt);
+          } else {
+            walkTime = 0;
+          }
+        } else {
+          walkTime = 0;
+        }
+      }
+
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        drawFloor();
+        drawWalls();
+        drawFurniture();
+        drawExit();
+        NOTES.forEach(drawNote);
+        drawPlayer();
+        drawDarkness();
+        drawSonarRing();
+        drawHUD();
+        if (flicker > 0) {
+          ctx.fillStyle = `rgba(0,0,0,${flicker * 0.92})`;
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+      }
+
+      function frame(now) {
+        const dt = Math.min((now - lastTime) / 1000 || 0, 0.05);
+        lastTime = now;
+        update(dt);
+        draw();
+        requestAnimationFrame(frame);
+      }
+
+      document.addEventListener("keydown", handleKeyDown);
+      document.addEventListener("keyup", handleKeyUp);
+      window.addEventListener("blur", () => keys.clear());
+      startButton.addEventListener("click", launchGameWindow);
+      canvas.addEventListener("pointerdown", () => canvas.focus());
+      if (isPopup) startGame();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
